@@ -1235,8 +1235,14 @@ void main() {
         let view_matrix = null;
 
         let pressed = 0;
+        let pressed_now = 0;
+        let pressed_prev = 0;
         let shift_pressed = false;
+        let shift_pressed_now = false;
+        let shift_pressed_prev = false;
         let ctrl_pressed = false;
+        let ctrl_pressed_now = false;
+        let ctrl_pressed_prev = false;
         
         let last_fps = [];
         let fps_idx = 0;
@@ -1268,6 +1274,14 @@ void main() {
             last_fps[fps_idx] = fps;
 
             komunikat.textContent = "FPS: " + fps_avg.toFixed(1);
+
+            shift_pressed_now  = shift_pressed && !shift_pressed_prev;
+            shift_pressed_prev = shift_pressed;
+            ctrl_pressed_now   = ctrl_pressed && !ctrl_pressed_prev;
+            ctrl_pressed_prev  = ctrl_pressed;
+
+            pressed_now  = pressed & ~pressed_prev;
+            pressed_prev = pressed;
             
             if (pressed & (1 << 'w'.charCodeAt(0))) {
                 cam_pos = vector_add(cam_pos, vector_mul_one(cam_forward(cam_rot[1], cam_rot[0]), cam_move_speed * dt));
@@ -1294,10 +1308,10 @@ void main() {
                 model_rot_speed -= dt * 100.0;
                 model_rot_speed = Math.max(0.0,model_rot_speed);
             }
-            if (pressed & (1 << 'j'.charCodeAt(0))) {
+            if (pressed_now & (1 << 'j'.charCodeAt(0))) {
                 model_vel[0][1] = 0.1;
             }
-            if (pressed & (1 << 'k'.charCodeAt(0))) {
+            if (pressed_now & (1 << 'k'.charCodeAt(0))) {
                 model_vel[1][1] = 0.1;
             }
 
@@ -1317,20 +1331,22 @@ void main() {
             clear([0.0, 0.0, 1.0, 1.0]);
             
             for(let i = 0; i < meshes.length; i++) {
-                ctx.useProgram(program);
-
-                ctx.uniformMatrix4fv(projection_matrix_location, false, projection_matrix);
-                ctx.uniformMatrix4fv(view_matrix_location, false, view_matrix);
-                ctx.uniformMatrix4fv(model_matrix_location, false, model_matrices[i]);
-
-                ctx.uniform3fv(cam_pos_location, cam_pos);
-                ctx.uniform3fv(light_angle_location, light_angle);
-                ctx.uniform3fv(light_pos_location, light_pos);
-                ctx.uniform3fv(light_color_location, light_color);
-                
-                ctx.bindVertexArray(meshes_buffers[i][4]);
-                ctx.bindBuffer(ctx.ELEMENT_ARRAY_BUFFER, meshes_buffers[i][1]);
-                ctx.drawElements(ctx.TRIANGLES, meshes[i][1].length, ctx.UNSIGNED_SHORT, 0);
+                if(meshes_buffers[i] != null) {
+                    ctx.useProgram(program);
+  
+                    ctx.uniformMatrix4fv(projection_matrix_location, false, projection_matrix);
+                    ctx.uniformMatrix4fv(view_matrix_location, false, view_matrix);
+                    ctx.uniformMatrix4fv(model_matrix_location, false, model_matrices[i]);
+    
+                    ctx.uniform3fv(cam_pos_location, cam_pos);
+                    ctx.uniform3fv(light_angle_location, light_angle);
+                    ctx.uniform3fv(light_pos_location, light_pos);
+                    ctx.uniform3fv(light_color_location, light_color);
+                    
+                    ctx.bindVertexArray(meshes_buffers[i][4]);
+                    ctx.bindBuffer(ctx.ELEMENT_ARRAY_BUFFER, meshes_buffers[i][1]);
+                    ctx.drawElements(ctx.TRIANGLES, meshes[i][1].length, ctx.UNSIGNED_SHORT, 0);
+                }
             }
 
             requestAnimationFrame(update);
