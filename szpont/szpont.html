@@ -490,9 +490,9 @@
             }
 
             for(let i = 0; i < obj_indices.length; i++) {
-                indices.push(obj_indices[i][0]);
-                indices.push(obj_indices[i][1]);
-                indices.push(obj_indices[i][2]);
+                indices.push(obj_indices[i][0] - 1);
+                indices.push(obj_indices[i][1] - 1);
+                indices.push(obj_indices[i][2] - 1);
             }
 
             for(let i = 0; i < obj_normal_indices.length; i++) {
@@ -511,7 +511,7 @@
         }
 
         let meshes = [
-            [
+            /*[
                 // Vertices
                 new Float32Array([
                     // Front face (+Z) [0, 3, 2, 0, 2, 1]
@@ -692,11 +692,11 @@
                     ...white,
                     ...white,
                 ])
-            ]
+            ] */
         ];
 
         const mesh_obj_source = `
-# Front face (+Z) : v1..v6
+# Front face (+Z) : v1..v6 (Clockwise)
 v -0.5 -0.5  0.5
 v -0.5  0.5  0.5
 v  0.5  0.5  0.5
@@ -704,7 +704,7 @@ v -0.5 -0.5  0.5
 v  0.5  0.5  0.5
 v  0.5 -0.5  0.5
 
-# Back face (-Z) : v7..v12
+# Back face (-Z) : v7..v12 (Clockwise)
 v  0.5 -0.5 -0.5
 v  0.5  0.5 -0.5
 v -0.5  0.5 -0.5
@@ -712,7 +712,7 @@ v  0.5 -0.5 -0.5
 v -0.5  0.5 -0.5
 v -0.5 -0.5 -0.5
 
-# Top face (+Y) : v13..v18
+# Top face (+Y) : v13..v18 (Clockwise)
 v -0.5  0.5  0.5
 v -0.5  0.5 -0.5
 v  0.5  0.5 -0.5
@@ -720,7 +720,7 @@ v -0.5  0.5  0.5
 v  0.5  0.5 -0.5
 v  0.5  0.5  0.5
 
-# Bottom face (-Y) : v19..v24
+# Bottom face (-Y) : v19..v24 (Clockwise)
 v -0.5 -0.5 -0.5
 v -0.5 -0.5  0.5
 v  0.5 -0.5  0.5
@@ -728,7 +728,7 @@ v -0.5 -0.5 -0.5
 v  0.5 -0.5  0.5
 v  0.5 -0.5 -0.5
 
-# Right face (+X) : v25..v30
+# Right face (+X) : v25..v30 (Clockwise)
 v  0.5 -0.5  0.5
 v  0.5  0.5  0.5
 v  0.5  0.5 -0.5
@@ -736,7 +736,7 @@ v  0.5 -0.5  0.5
 v  0.5  0.5 -0.5
 v  0.5 -0.5 -0.5
 
-# Left face (-X) : v31..v36
+# Left face (-X) : v31..v36 (Clockwise)
 v -0.5 -0.5 -0.5
 v -0.5  0.5 -0.5
 v -0.5  0.5  0.5
@@ -752,7 +752,7 @@ vn  0.0 -1.0  0.0
 vn  1.0  0.0  0.0
 vn -1.0  0.0  0.0
 
-# Faces (1-based indices matching your Uint16Array)
+# Faces (1-based indices, Clockwise wound)
 g front
 usemtl red
 f 1//1 2//1 3//1
@@ -782,9 +782,9 @@ g left
 usemtl white
 f 31//6 32//6 33//6
 f 34//6 35//6 36//6
-        `
+`;
 
-        const mesh_mtl_source = `
+const mesh_mtl_source = `
 newmtl red
 Kd 1.0 0.0 0.0
 
@@ -802,7 +802,8 @@ Kd 0.0 1.0 1.0
 
 newmtl white
 Kd 1.0 1.0 1.0
-        `;
+`;
+
 
         mesh_obj = get_mesh_from_obj(mesh_obj_source, mesh_mtl_source);
 
