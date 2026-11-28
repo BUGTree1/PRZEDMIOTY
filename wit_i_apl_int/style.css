@@ -1,0 +1,25 @@
+header {
+    background-color: #c1c1c1;
+    padding: 20px;
+    text-align: center;
+}
+
+.kolor {
+    color: red;
+    text-align: start;
+    font-weight: normal;
+    font-style: italic;
+    text-decoration: line-through;
+    text-transform: capitalize;
+    white-space: normal;
+}
+
+#kolor2 {
+    color: blue;
+    text-align: end;
+    font-weight: bold;
+    font-style: normal;
+    text-decoration: underline;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
