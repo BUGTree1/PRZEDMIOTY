@@ -807,8 +807,6 @@ Kd 1.0 1.0 1.0
 
         mesh_obj = get_mesh_from_obj(mesh_obj_source, mesh_mtl_source);
 
-        console.log(mesh_obj);
-
         meshes[0] = [
             new Float32Array(mesh_obj[0]),
             new Uint16Array( mesh_obj[1]),
@@ -1440,36 +1438,39 @@ void main() {
             //console.log("up");
         });
 
-        document.addEventListener("pointermove", (e) => {
-            if(!dragging) return;
+        kanwa.addEventListener("pointermove", (e) => {
+            if(e.pointerType != "mouse") {
+                if(!dragging) return;
           
-            if(!prev_dragging) {
-                prev_mouse_pos = [e.clientX, e.clientY];
+                if(!prev_dragging) {
+                    prev_mouse_pos = [e.clientX, e.clientY];
+                }
+    
+                //console.log("dragging: " + dragging.toString());
+                //console.log("dragging prev: " + prev_dragging.toString());
+    
+                prev_dragging = dragging;
             }
-
-            //console.log("dragging: " + dragging.toString());
-            //console.log("dragging prev: " + prev_dragging.toString());
-
-            prev_dragging = dragging;
           
             mouse_pos = [e.clientX, e.clientY];
             mouse_delta[0] = mouse_pos[0] - prev_mouse_pos[0];
             mouse_delta[1] = mouse_pos[1] - prev_mouse_pos[1];
-            //console.log("Mouse pos: " + mouse_pos.toString());
-            //console.log("Mouse pos prev: " + prev_mouse_pos.toString());
-            //console.log("Mouse delta: " + mouse_delta.toString());
+            console.log("Mouse pos: " + mouse_pos.toString());
+            console.log("Mouse pos prev: " + prev_mouse_pos.toString());
             prev_mouse_pos[0] = mouse_pos[0];
             prev_mouse_pos[1] = mouse_pos[1];
 
-            if(e.movementX) mouse_delta[0] = e.movementX;
-            if(e.movementY) mouse_delta[1] = e.movementY;
+            if(e.movementX != null) mouse_delta[0] = e.movementX;
+            if(e.movementY != null) mouse_delta[1] = e.movementY;
+
+            console.log("Mouse delta: " + mouse_delta.toString());
           
             cam_rot[1] -= mouse_delta[0] * mouse_speed;
             cam_rot[0] -= mouse_delta[1] * mouse_speed;
 
             cam_rot[0] = Math.max(-max_cam_pitch, Math.min(max_cam_pitch, cam_rot[0]));
 
-            //console.log("cam rot: " + cam_rot.toString());
+            console.log("cam rot: " + cam_rot.toString());
         });
 
         const resize_observer = new ResizeObserver((entries) => {
