@@ -251,6 +251,7 @@
         <!-- PANEL WYNIKÓW -->
         <section id="wyniki">
             <h2>Wyniki działania JavaScript</h2>
+            <input type="file" id="plik">
             <p id="komunikat">
                 Tutaj pojawi się liczba elementów potomnych.
             </p>
@@ -389,6 +390,75 @@
 
         const akapity = aktualnosci.querySelectorAll("p");
         akapity.forEach(el => el.style.fontStyle = "italic");
+
+        let map_ar      = 0.0;  // approach rate in seconds (how many seconds before hit its shown)
+        let map_buttons = null; // Array of Arrays of: Time (seconds from audio start), Position ([x,y] in normalized coordinates). e.g. [[2137, [0.1, 0.2]], [420, [0.5, 0.3]]
+
+        function parse_map(source) {
+            let source_lines = source.split('\n');
+
+            map_buttons = [];
+
+            let parsing_difficulty = false;
+            let parsing_hitobjects = false;
+            for(let i = 0; i < source_lines.length; i++) {
+                if (parsing_difficulty) {
+                    const elements = source_lines[i].trim().split(/:/);
+                    const key   = elements[0];
+                    const value = elements[1];
+
+                    if(key.trim() == "ApproachRate") {
+                        const osu_ar = parseFloat(value.trim()); // ar in osu terms (0-10)
+                        if(osu_ar < 5.0)  map_ar = 1.2 + 0.12 * (5.0 - osu_ar);
+                        if(osu_ar == 5.0) map_ar = 1.2;
+                        if(osu_ar > 5.0)  map_ar = 1.2 - 0.15 * (osu_ar - 5.0);
+                    }
+                }
+                if (parsing_hitobjects) {
+                    if (source_lines[i].trim() != "") {
+                        const elements = source_lines[i].trim().split(/,/);
+                        // x and y are in osu pixels. osu pixels are always from [0, 0] to [512, 384]
+                        const x    = parseInt(elements[0]) / 512.0;
+                        const y    = parseInt(elements[1]) / 384.0;
+                        // time is milliseconds from audio begginging
+                        const time = parseInt(elements[2]) / 1000.0;
+                        const type = parseInt(elements[3]);
+
+                        // If type is hit circle
+                        if(type & 1) {
+                            map_buttons.push([time, [x, y]]);
+                        }
+                    }
+                }
+                if (source_lines[i].trim().match(/\[.*\]/)) {
+                    parsing_hitobjects = source_lines[i].trim().includes("[HitObjects]");
+                    parsing_difficulty = source_lines[i].trim().includes("[Difficulty]");
+                }
+            }
+        }
+
+        const map_filename = "map.osu"
+        let map_source = "";
+
+        const plik = document.getElementById("plik");
+
+        plik.addEventListener('change', async (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+        
+            map_source = await file.text();
+            
+            parse_map(map_source);
+        });
+
+        window.addEventListener('DOMContentLoaded', async () => {
+            if (plik.files.length > 0) {
+                if (!(plik.files[0])) return;
+                map_source = await plik.files[0].text();
+                
+                parse_map(map_source);
+            }
+        });
 
         const red = [1.0, 0.0, 0.0];
         const green = [0.0, 1.0, 0.0];
@@ -1248,16 +1318,19 @@ void main() {
         let dt = 0.0;
         let fps = 0.0;
         
+        let time_sec  = 0.0; // time in seconds
         let prev_time = 0.0;
 
         function update(time) {
-            if(projection_matrix === null) {
+            if(projection_matrix === null || map_buttons === null) {
                 requestAnimationFrame(update);
                 return;
             }
 
             dt = (time - prev_time) / 1000; // delta time in seconds
             prev_time = time;
+
+            time_sec = time / 1000;
 
             fps = 1 / dt;
             fps_idx++;
@@ -1272,6 +1345,13 @@ void main() {
             last_fps[fps_idx] = fps;
 
             komunikat.textContent = "FPS: " + fps_avg.toFixed(1);
+
+            if(map_buttons.length > 0) {
+                if(time_sec > map_buttons[0][0] + map_ar) {
+                    let button = map_buttons.shift();
+                    // console.log(button); // show the button now to be clicked at button[0]
+                }
+            }
 
             shift_pressed_now  = shift_pressed && !shift_pressed_prev;
             shift_pressed_prev = shift_pressed;
