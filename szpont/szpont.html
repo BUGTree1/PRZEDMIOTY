@@ -492,6 +492,8 @@
 
         //ctx.viewport(0, 0, width, height); // Set in resize_observer
         
+        ctx.enable(ctx.BLEND);
+        ctx.blendFunc(ctx.SRC_ALPHA, ctx.ONE_MINUS_SRC_ALPHA);
         ctx.enable(ctx.DEPTH_TEST);
         ctx.enable(ctx.CULL_FACE);
         ctx.cullFace(ctx.BACK);
@@ -952,7 +954,7 @@ uniform vec3 light_angle;
 uniform vec3 light_pos;
 uniform vec3 light_color;
 
-float ambient = 0.1;
+float ambient = 0.01;
 float shinyness = 32.0;
 float specular_strength = 0.5;
 
@@ -978,7 +980,7 @@ void main() {
     vec3 specular_color = specular_strength * specular * light_color;
 
     vec3 final_color = (diffuse_color + specular_color) * color;
-    frag_color = vec4(final_color, 1.0);
+    frag_color = vec4(final_color, 0.8);
 }
         `;
 
@@ -1427,7 +1429,7 @@ void main() {
         //let model_matrices = [];
 
         let light_angle = [0.5, -0.5, -0.5];
-        let light_pos   = [0.0, -2.0, 0.0];
+        let light_pos   = [0.0, 0.0, 2.0];
         let light_color = [1.0, 1.0, 1.0];
         
         let cam_pos = [0.0, 0.0, 2.0];
