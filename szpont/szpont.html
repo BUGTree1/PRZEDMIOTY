@@ -1387,11 +1387,7 @@ void main() {
             if (button_instances[idx][5][2]) ctx.deleteBuffer(     button_instances[idx][5][2]);
             if (button_instances[idx][5][3]) ctx.deleteBuffer(     button_instances[idx][5][3]);
             if (button_instances[idx][5][4]) ctx.deleteVertexArray(button_instances[idx][5][4]);
-            console.log("BEFORE");
-            console.log(button_instances);
             button_instances.splice(idx, 1);
-            console.log("AFTER");
-            console.log(button_instances);
         }
 
         const fov = degtorad(60.0);
