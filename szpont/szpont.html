@@ -391,6 +391,10 @@
         const akapity = aktualnosci.querySelectorAll("p");
         akapity.forEach(el => el.style.fontStyle = "italic");
 
+        const map_width  = 512.0; // map width in pixels
+        const map_height = 384.0; // map height in pixels
+        const map_ratio  = map_width / map_height; // map aspect ratio
+
         let map_ar      = 0.0;  // approach rate in seconds (how many seconds before hit its shown)
         let map_buttons = null; // Array of Arrays of: Time (seconds from audio start), Position ([x,y] in normalized coordinates). e.g. [[2137, [0.1, 0.2]], [420, [0.5, 0.3]]
 
@@ -418,8 +422,8 @@
                     if (source_lines[i].trim() != "") {
                         const elements = source_lines[i].trim().split(/,/);
                         // x and y are in osu pixels. osu pixels are always from [0, 0] to [512, 384]
-                        const x    = parseInt(elements[0]) / 512.0;
-                        const y    = parseInt(elements[1]) / 384.0;
+                        const x    = parseInt(elements[0]) / map_width;
+                        const y    = parseInt(elements[1]) / map_height;
                         // time is milliseconds from audio begginging
                         const time = parseInt(elements[2]) / 1000.0;
                         const type = parseInt(elements[3]);
@@ -470,11 +474,21 @@
         const gray = [0.5, 0.5, 0.5];
         const black = [0.0, 0.0, 0.0];
 
+        const key_bind_forward   = 'w';
+        const key_bind_backward  = 's';
+        const key_bind_right     = 'd';
+        const key_bind_left      = 'a';
+        const key_bind_up        = ' ';
+        const key_bind_down      = 'c';
+        const key_bind_left_hit  = 'e';
+        const key_bind_right_hit = 'r';
+
         const kanwa = document.getElementById("kanwa");
         const ctx = kanwa.getContext("webgl2");
         let width  = 0; // Set in resize_observer
         let height = 0; // Set in resize_observer
         let projection_matrix = null; // Set in resize_observer
+        let kanwa_rect = null; // Set in the main loop
 
         //ctx.viewport(0, 0, width, height); // Set in resize_observer
         
@@ -536,7 +550,7 @@
             for(let l = 0; l < mtl_lines.length; l++) {
                 if(mtl_lines[l].substr(0,"newmtl".length) === "newmtl"){
                     mtl_name = mtl_lines[l].substr("newmtl".length).trim();
-                } else if(mtl_lines[l][0] === 'K' && mtl_lines[l][1] === 'd'){
+                } else if(mtl_lines[l][0] === 'K' && mtl_lines[l][1] === key_bind_right){
                     const r = parseFloat(mtl_lines[l].substr(2).trim().split(/\s+/)[0]);
                     const g = parseFloat(mtl_lines[l].substr(2).trim().split(/\s+/)[1]);
                     const b = parseFloat(mtl_lines[l].substr(2).trim().split(/\s+/)[2]);
@@ -877,19 +891,26 @@ Kd 1.0 1.0 1.0
 
         mesh_obj = get_mesh_from_obj(mesh_obj_source, mesh_mtl_source);
 
-        meshes[0] = [
+        mesh_gl = [
             new Float32Array(mesh_obj[0]),
             new Uint16Array( mesh_obj[1]),
             new Float32Array(mesh_obj[2]),
             new Float32Array(mesh_obj[3])
         ];
 
-        meshes[1] = [
-            new Float32Array(meshes[0][0]),
-            new Uint16Array( meshes[0][1]),
-            new Float32Array(meshes[0][2]),
-            new Float32Array(meshes[0][3])
-        ];
+        //meshes[0] = [
+        //    new Float32Array(mesh_obj[0]),
+        //    new Uint16Array( mesh_obj[1]),
+        //    new Float32Array(mesh_obj[2]),
+        //    new Float32Array(mesh_obj[3])
+        //];
+
+        //meshes[1] = [
+        //    new Float32Array(meshes[0][0]),
+        //    new Uint16Array( meshes[0][1]),
+        //    new Float32Array(meshes[0][2]),
+        //    new Float32Array(meshes[0][3])
+        //];
         
         /*for(let i = 0; i < meshes[1][0].length; i += 3){
            [meshes[1][0][i], meshes[1][0][i+1], meshes[1][0][i+2]] = rotate([meshes[1][0][i], meshes[1][0][i+1], meshes[1][0][i+2]], [degtorad(45),degtorad(45),degtorad(45)]);
@@ -992,6 +1013,13 @@ void main() {
             y = y3;
             
             return [x, y, z];
+        }
+
+        function rotate_inverse(vertex, angles) {
+            let v = rotate(vertex, [0.0, 0.0, -angles[2]]);
+            v = rotate(v, [0.0, -angles[1], 0.0]);
+            v = rotate(v, [-angles[0], 0.0, 0.0]);
+            return v;
         }
 
         function vector_forward(angles) {
@@ -1149,7 +1177,7 @@ void main() {
         }
 
         function cam_up(yaw, pitch) {
-            const forward = getCameraForward(yaw, pitch);
+            const forward = cam_forward(yaw, pitch);
             const right = cam_right(yaw, pitch);
             return vector_normalize(vector_cross(forward, right));
         }
@@ -1261,6 +1289,67 @@ void main() {
             return [vertex_buffer, index_buffer, normal_buffer, color_buffer, vertex_array];
         }
 
+        function check_ray_cuboid(ray_origin, ray_dir, cuboid_pos, cuboid_rot, cuboid_size) {
+            const rel_origin = vector_sub(ray_origin, cuboid_pos);
+        
+            const local_origin = vector_div(rotate_inverse(rel_origin, cuboid_rot), cuboid_size);
+            // Do NOT normalize after dividing by size: keeping dir/size makes t
+            // come out in world-space units (ray_dir is unit length).
+            const local_dir = vector_div(rotate_inverse(ray_dir, cuboid_rot), cuboid_size);
+        
+            let tmin = -Infinity;
+            let tmax = Infinity;
+            const cuboid_min = -0.5;
+            const cuboid_max = 0.5;
+        
+            for (let i = 0; i < 3; i++) {
+                const o = local_origin[i];
+                const d = local_dir[i];
+        
+                if (Math.abs(d) < 1e-8) {
+                    if (o < cuboid_min || o > cuboid_max) return [false, 0.0];
+                } else {
+                    const inv_dir = 1.0 / d;
+                    let t1 = (cuboid_min - o) * inv_dir;
+                    let t2 = (cuboid_max - o) * inv_dir;
+                    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        
+                    tmin = Math.max(tmin, t1);
+                    tmax = Math.min(tmax, t2);
+                    if (tmin > tmax || tmax < 0.0) return [false, 0.0];
+                }
+            }
+        
+            return [true, tmin < 0.0 ? tmax : tmin]; // world-space distance along the ray
+        }
+
+        function get_ray_from_mouse(mouse_pos, cam_pos, cam_rot, aspect, fov) {
+            const pitch = cam_rot[0];
+            const yaw   = cam_rot[1];
+        
+            const forward = cam_forward(yaw, pitch);
+            // cam_right() = cross(world_up, forward) actually points LEFT.
+            // The view matrix's right axis is cross(forward, world_up) — use that,
+            // otherwise the ray is mirrored horizontally vs. what's rendered.
+            const right = vector_normalize(vector_cross(forward, [0.0, 1.0, 0.0]));
+            const up    = vector_normalize(vector_cross(right, forward));
+        
+            const ndc_x = mouse_pos[0] * 2.0 - 1.0;
+            const ndc_y = (1.0 - mouse_pos[1]) * 2.0 - 1.0; // invert Y for screen space
+        
+            const tanHalfFov = Math.tan(fov / 2.0);
+        
+            let ray_dir = vector_add(
+                forward,
+                vector_add(
+                    vector_mul_one(right, ndc_x * aspect * tanHalfFov),
+                    vector_mul_one(up,    ndc_y * tanHalfFov)
+                )
+            );
+        
+            return [cam_pos, vector_normalize(ray_dir)];
+        }
+
         const fov = degtorad(60.0);
         let aspect = width / height;
 
@@ -1275,9 +1364,9 @@ void main() {
         const light_color_location = ctx.getUniformLocation(program, "light_color");
 
         let meshes_buffers = [];
-        for(let i = 0; i < meshes.length; i++) {
-            meshes_buffers[i] = [vertex_buffer, index_buffer, normal_buffer, color_buffer, vertex_array] = init_buffers(meshes[i][0], meshes[i][1], meshes[i][2], meshes[i][3]);
-        }
+        //for(let i = 0; i < meshes.length; i++) {
+        //    meshes_buffers[i] = [vertex_buffer, index_buffer, normal_buffer, color_buffer, vertex_array] = init_buffers(meshes[i][0], meshes[i][1], meshes[i][2], meshes[i][3]);
+        //}
         
         const fps_avg_count = 20;
         const max_cam_pitch = Math.PI / 2 - 0.01;
@@ -1287,9 +1376,13 @@ void main() {
         let cam_move_speed = 1.0;
         let mouse_speed = 0.001;
 
-        let model_pos = [[-1.0, 0.0, -2.0], [-1.0, 0.0, -2.0]];
-        let model_rot = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
-        let model_vel = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
+        //let model_pos = [[-1.0, 0.0, -2.0], [-1.0, 0.0, -2.0]];
+        //let model_rot = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
+        //let model_vel = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
+        let model_pos  = [];
+        let model_rot  = [];
+        let model_vel  = [];
+        let model_time = []; // time at which its meant to be clicked
 
         let model_matrices = [];
 
@@ -1311,6 +1404,15 @@ void main() {
         let ctrl_pressed = false;
         let ctrl_pressed_now = false;
         let ctrl_pressed_prev = false;
+
+        let mouse_pos = [0.0, 0.0]; // in normalized 0.0-1.0 coordinates
+        let prev_mouse_pos = [];
+        let mouse_delta = [];
+        let mouse_down = false;
+        let mouse_down_prev = false;
+        let mouse_down_now_frame = false;
+        let mouse_down_prev_frame = false;
+        let mouse_right_down = false;
         
         let last_fps = [];
         let fps_idx = 0;
@@ -1344,12 +1446,23 @@ void main() {
             }
             last_fps[fps_idx] = fps;
 
+            kanwa_rect = kanwa.getBoundingClientRect();
+
             komunikat.textContent = "FPS: " + fps_avg.toFixed(1);
 
             if(map_buttons.length > 0) {
-                if(time_sec > map_buttons[0][0] + map_ar) {
+                if(time_sec > map_buttons[0][0] - map_ar) {
                     let button = map_buttons.shift();
                     // console.log(button); // show the button now to be clicked at button[0]
+                    meshes.push(mesh_gl);
+                    meshes_buffers.push(init_buffers(meshes[meshes.length - 1][0], meshes[meshes.length - 1][1], meshes[meshes.length - 1][2], meshes[meshes.length - 1][3]));
+                
+                    // convert button pos to world space
+                    const map_size = 5.0; // scaling of the map
+                    const map_distance = -10.0 // maps z coordinate (distance from camera)
+                    model_pos.push([((button[1][0] * 2) - 1) * map_ratio * map_size, ((button[1][1] * 2) - 1) * map_size, map_distance]);
+                
+                    model_time.push(button[0]);
                 }
             }
 
@@ -1360,48 +1473,95 @@ void main() {
 
             pressed_now  = pressed & ~pressed_prev;
             pressed_prev = pressed;
+
+            mouse_down_now_frame  = mouse_down && !mouse_down_prev_frame;
+            mouse_down_prev_frame = mouse_down;
             
-            if (pressed & (1 << 'w'.charCodeAt(0))) {
+            if (pressed & (1 << key_bind_forward.charCodeAt(0))) {
                 cam_pos = vector_add(cam_pos, vector_mul_one(cam_forward(cam_rot[1], cam_rot[0]), cam_move_speed * dt));
             }
-            if (pressed & (1 << 's'.charCodeAt(0))) {
+            if (pressed & (1 << key_bind_backward.charCodeAt(0))) {
                 cam_pos = vector_sub(cam_pos, vector_mul_one(cam_forward(cam_rot[1], cam_rot[0]), cam_move_speed * dt));
             }
-            if (pressed & (1 << 'd'.charCodeAt(0))) {
+            if (pressed & (1 << key_bind_right.charCodeAt(0))) {
                 cam_pos = vector_sub(cam_pos, vector_mul_one(cam_right(cam_rot[1], cam_rot[0]), cam_move_speed * dt));
             }
-            if (pressed & (1 << 'a'.charCodeAt(0))) {
+            if (pressed & (1 << key_bind_left.charCodeAt(0))) {
                 cam_pos = vector_add(cam_pos, vector_mul_one(cam_right(cam_rot[1], cam_rot[0]), cam_move_speed * dt));
             }
-            if (pressed & (1 << ' '.charCodeAt(0))) {
+            if (pressed & (1 << key_bind_up.charCodeAt(0))) {
                 cam_pos = vector_add(cam_pos, vector_mul_one([0.0, 1.0, 0.0], cam_move_speed * dt));
             }
-            if (pressed & (1 << 'c'.charCodeAt(0))) {
+            if (pressed & (1 << key_bind_down.charCodeAt(0))) {
                 cam_pos = vector_sub(cam_pos, vector_mul_one([0.0, 1.0, 0.0], cam_move_speed * dt));
             }
             if (shift_pressed) {
-                model_rot_speed += dt * 100.0;
+                model_rot_speed += dt * 10.0;
             }
             if (ctrl_pressed) {
-                model_rot_speed -= dt * 100.0;
+                model_rot_speed -= dt * 10.0;
                 model_rot_speed = Math.max(0.0,model_rot_speed);
             }
-            if (pressed_now & (1 << 'j'.charCodeAt(0))) {
-                model_vel[0][1] = 0.1;
+            //if (pressed_now & (1 << 'j'.charCodeAt(0))) {
+            //    model_vel[0][1] = 0.1;
+            //}
+            //if (pressed_now & (1 << 'k'.charCodeAt(0))) {
+            //    model_vel[1][1] = 0.1;
+            //}
+
+            let removed_button = false;
+            let checking_buttons = true;
+            while(checking_buttons) {
+                removed_button = false;
+                for(let i = 0; i < meshes.length; i++) {
+                    if(time_sec > model_time[i]) {
+                        // TODO: Deallocate the buffers or change to instancing
+                        meshes.splice(i, 1);
+                        model_pos.splice(i, 1);
+                        model_rot.splice(i, 1);
+                        model_vel.splice(i, 1);
+                        model_time.splice(i, 1);
+                        removed_button = true;
+                        break;
+                    }
+                }
+                checking_buttons = removed_button;
             }
-            if (pressed_now & (1 << 'k'.charCodeAt(0))) {
-                model_vel[1][1] = 0.1;
-            }
+
+            //console.log(meshes.length);
 
             for(let i = 0; i < meshes.length; i++){
+                if(model_pos[i] == null) model_pos[i] = [-1.0 + i * 2.0, 0.0, -2.0];
+                if(model_rot[i] == null) model_rot[i] = [ 0.0, 0.0, 0.0 ];
+                if(model_vel[i] == null) model_vel[i] = [ 0.0, 0.0, 0.0 ];
+
                 //model_pos[i][1] = Math.sin(time * model_rot_speed * dt * 0.2) * 1.0;
                 //model_pos[i][0] = -1.0 + Math.cos(time * model_rot_speed * dt * 0.2) * 1.0;
-                model_vel[i][1] += dt * -gravity;
-                model_pos[i][1] += model_vel[i][1];
-                model_pos[i][1] = Math.max(model_pos[i][1], -1.0);
-                model_rot[i] = vector_add_one(model_rot[i], model_rot_speed * dt * ((i * 2.0) - 1.0));
+                //model_vel[i][1] += dt * -gravity;
+                //model_pos[i][1] += model_vel[i][1];
+                //model_pos[i][1] = Math.max(model_pos[i][1], -1.0);
+                //model_rot[i] = vector_add_one(model_rot[i], model_rot_speed * dt * ((i * 2.0) - 1.0));
 
-                model_matrices[i] = calculate_model_matrix(vector_add(model_pos[i], [i * 2.0, 0.0, 0.0]), model_rot[i]);
+                model_rot[i] = vector_add_one(model_rot[i], model_rot_speed * dt);
+
+                model_matrices[i] = calculate_model_matrix(model_pos[i], model_rot[i]);
+            }
+
+            if(mouse_down_now_frame || (pressed_now & (1 << key_bind_left_hit.charCodeAt(0))) || (pressed_now & (1 << key_bind_right_hit.charCodeAt(0)))) {
+                const ray = get_ray_from_mouse(mouse_pos, cam_pos, cam_rot, aspect, fov);
+                let nearest = -1;
+                let nearest_distance = Infinity;
+                for(let i = 0; i < meshes.length; i++){
+                    let hit = check_ray_cuboid(ray[0], ray[1], model_pos[i], model_rot[i], [1.0, 1.0, 1.0]);
+                    if(hit[0] && hit[1] < nearest_distance) {
+                        nearest = i;
+                        nearest_distance = hit[1];
+                    }
+                }
+                if(nearest > -1) {
+                    model_time[nearest] = time_sec;
+                    console.log("HIT: " + nearest);
+                }
             }
 
             view_matrix = calculate_view_matrix(cam_pos, cam_rot);
@@ -1461,78 +1621,89 @@ void main() {
         });
 
         document.getElementById("forward").addEventListener("pointerdown", () => {
-            pressed = pressed | (1 << 'w'.charCodeAt(0)); 
+            pressed = pressed | (1 << key_bind_forward.charCodeAt(0)); 
         });
         document.getElementById("forward").addEventListener("pointerup", () => {
-            pressed = pressed & (1 << 'w'.charCodeAt(0)) ? pressed ^ (1 << 'w'.charCodeAt(0)) : pressed; 
+            pressed = pressed & (1 << key_bind_forward.charCodeAt(0)) ? pressed ^ (1 << key_bind_forward.charCodeAt(0)) : pressed; 
         });
         document.getElementById("backward").addEventListener("pointerdown", () => {
-            pressed = pressed | (1 << 's'.charCodeAt(0));
+            pressed = pressed | (1 << key_bind_backward.charCodeAt(0));
         });
         document.getElementById("backward").addEventListener("pointerup", () => {
-            pressed = pressed & (1 << 's'.charCodeAt(0)) ? pressed ^ (1 << 's'.charCodeAt(0)) : pressed;
+            pressed = pressed & (1 << key_bind_backward.charCodeAt(0)) ? pressed ^ (1 << key_bind_backward.charCodeAt(0)) : pressed;
         });
         document.getElementById("right").addEventListener("pointerdown", () => {
-            pressed = pressed | (1 << 'd'.charCodeAt(0));
+            pressed = pressed | (1 << key_bind_right.charCodeAt(0));
         });
         document.getElementById("right").addEventListener("pointerup", () => {
-            pressed = pressed & (1 << 'd'.charCodeAt(0)) ? pressed ^ (1 << 'd'.charCodeAt(0)) : pressed;
+            pressed = pressed & (1 << key_bind_right.charCodeAt(0)) ? pressed ^ (1 << key_bind_right.charCodeAt(0)) : pressed;
         });
         document.getElementById("left").addEventListener("pointerdown", () => {
-            pressed = pressed | (1 << 'a'.charCodeAt(0));
+            pressed = pressed | (1 << key_bind_left.charCodeAt(0));
         });
         document.getElementById("left").addEventListener("pointerup", () => {
-            pressed = pressed & (1 << 'a'.charCodeAt(0)) ? pressed ^ (1 << 'a'.charCodeAt(0)) : pressed;
+            pressed = pressed & (1 << key_bind_left.charCodeAt(0)) ? pressed ^ (1 << key_bind_left.charCodeAt(0)) : pressed;
         });
         document.getElementById("up").addEventListener("pointerdown", () => {
-            pressed = pressed | (1 << ' '.charCodeAt(0));
+            pressed = pressed | (1 << key_bind_up.charCodeAt(0));
         });
         document.getElementById("up").addEventListener("pointerup", () => {
-            pressed = pressed & (1 << ' '.charCodeAt(0)) ? pressed ^ (1 << ' '.charCodeAt(0)) : pressed;
+            pressed = pressed & (1 << key_bind_up.charCodeAt(0)) ? pressed ^ (1 << key_bind_up.charCodeAt(0)) : pressed;
         });
         document.getElementById("down").addEventListener("pointerdown", () => {
-            pressed = pressed | (1 << 'c'.charCodeAt(0));
+            pressed = pressed | (1 << key_bind_down.charCodeAt(0));
         });
         document.getElementById("down").addEventListener("pointerup", () => {
-            pressed = pressed & (1 << 'c'.charCodeAt(0)) ? pressed ^ (1 << 'c'.charCodeAt(0)) : pressed;
+            pressed = pressed & (1 << key_bind_down.charCodeAt(0)) ? pressed ^ (1 << key_bind_down.charCodeAt(0)) : pressed;
         });
 
-        kanwa.addEventListener("click", () => {
-            kanwa.requestPointerLock();
+        kanwa.addEventListener('contextmenu', (e) => {
+            e.preventDefault(); // Stops the default browser right-click menu from opening
         });
 
-        let mouse_pos = [0.0, 0.0];
-        let prev_mouse_pos = [];
-        let mouse_delta = [];
-        let prev_dragging = false;
-        let dragging = false;
+        kanwa.addEventListener("mousedown", (e) => {
+            if (event.button === 2) {
+                kanwa.requestPointerLock();
+                mouse_right_down = true;
+            }
+        });
+
+        kanwa.addEventListener("mouseup", (e) => {
+            if (event.button === 2) {
+                mouse_right_down = false;
+                document.exitPointerLock();
+            }
+        });
 
         kanwa.addEventListener('pointerdown', (e) => {
-            dragging = true;
+            event_pos_normalized = [(e.clientX - kanwa_rect.left) / kanwa_rect.width, (e.clientY - kanwa_rect.top) / kanwa_rect.height];
+            mouse_pos = [event_pos_normalized[0], event_pos_normalized[1]];
+            mouse_down = true;
             //console.log("down");
         });
 
         kanwa.addEventListener('pointerup', (e) => {
-            dragging = false;
-            prev_dragging = false;
+            mouse_down = false;
+            mouse_down_prev = false;
             //console.log("up");
         });
 
         kanwa.addEventListener("pointermove", (e) => {
+            event_pos_normalized = [(e.clientX - kanwa_rect.left) / kanwa_rect.width, (e.clientY - kanwa_rect.top) / kanwa_rect.height];
             if(e.pointerType != "mouse") {
-                if(!dragging) return;
+                if(!mouse_down) return;
           
-                if(!prev_dragging) {
-                    prev_mouse_pos = [e.clientX, e.clientY];
+                if(!mouse_down_prev) {
+                    prev_mouse_pos = [event_pos_normalized[0], event_pos_normalized[1]];
                 }
     
                 //console.log("dragging: " + dragging.toString());
                 //console.log("dragging prev: " + prev_dragging.toString());
     
-                prev_dragging = dragging;
+                mouse_down_prev = mouse_down;
             }
-          
-            mouse_pos = [e.clientX, e.clientY];
+
+            mouse_pos = [event_pos_normalized[0], event_pos_normalized[1]];
             mouse_delta[0] = mouse_pos[0] - prev_mouse_pos[0];
             mouse_delta[1] = mouse_pos[1] - prev_mouse_pos[1];
             //console.log("Mouse pos: " + mouse_pos.toString());
@@ -1544,11 +1715,13 @@ void main() {
             if(e.movementY != null) mouse_delta[1] = e.movementY;
 
             //console.log("Mouse delta: " + mouse_delta.toString());
-          
-            cam_rot[1] -= mouse_delta[0] * mouse_speed;
-            cam_rot[0] -= mouse_delta[1] * mouse_speed;
 
-            cam_rot[0] = Math.max(-max_cam_pitch, Math.min(max_cam_pitch, cam_rot[0]));
+            if(e.pointerType != "mouse" || mouse_right_down) {
+                cam_rot[1] -= mouse_delta[0] * mouse_speed;
+                cam_rot[0] -= mouse_delta[1] * mouse_speed;
+
+                cam_rot[0] = Math.max(-max_cam_pitch, Math.min(max_cam_pitch, cam_rot[0]));
+            }
 
             //console.log("cam rot: " + cam_rot.toString());
         });
@@ -1557,6 +1730,8 @@ void main() {
             const entry = entries[0];
             width  = entry.contentRect.width;
             height = entry.contentRect.height;
+
+            kanwa_rect = kanwa.getBoundingClientRect();
 
             kanwa.width = width;
             kanwa.height = height;
