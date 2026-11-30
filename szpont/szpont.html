@@ -395,8 +395,12 @@
         const map_height = 384.0; // map height in pixels
         const map_ratio  = map_width / map_height; // map aspect ratio
 
-        let map_ar      = 0.0;  // approach rate in seconds (how many seconds before hit its shown)
-        let map_buttons = null; // Array of Arrays of: Time (seconds from audio start), Position ([x,y] in normalized coordinates). e.g. [[2137, [0.1, 0.2]], [420, [0.5, 0.3]]
+        let map_od         = 0.0;  // osu overall dificulty setting
+        let map_300_window = (80.0  - 6.0  * od) / 1000.0 // the time window for 300 points in seconds
+        let map_100_window = (140.0 - 8.0  * od) / 1000.0 // the time window for 100 points in seconds
+        let map_50_window  = (200.0 - 10.0 * od) / 1000.0 // the time window for 50 points  in seconds
+        let map_ar         = 0.0;  // approach rate in seconds (how many seconds before hit its shown)
+        let map_buttons    = null; // Array of Arrays of: Time (seconds from audio start), Position ([x,y] in normalized coordinates). e.g. [[2137, [0.1, 0.2]], [420, [0.5, 0.3]]
 
         function parse_map(source) {
             let source_lines = source.split('\n');
@@ -411,6 +415,9 @@
                     const key   = elements[0];
                     const value = elements[1];
 
+                    if(key.trim() == "OverallDifficulty") {
+                        map_od = parseFloat(value.trim());
+                    }
                     if(key.trim() == "ApproachRate") {
                         const osu_ar = parseFloat(value.trim()); // ar in osu terms (0-10)
                         if(osu_ar < 5.0)  map_ar = 1.2 + 0.12 * (5.0 - osu_ar);
@@ -1460,6 +1467,44 @@ void main() {
             if (button_instances[idx][5][4]) ctx.deleteVertexArray(button_instances[idx][5][4]);
             button_instances.splice(idx, 1);
         }
+        // hit_value 0, 50, 100 or 300
+        function get_hit_points(hit_offset) {
+            let error = Math.abs(hit_offset);
+            if (error <= map_300_window) {
+                return 300;
+            } else if (error <= map_100_window) {
+                return 100;
+            } else if (error <= map_50_window) {
+                return 50;
+            } else {
+                return 0;
+            }
+        }
+        // hit_value 0, 50, 100 or 300
+        function get_v1_hit_score(hit_value, combo, diff_multiplier) {
+            if (hit_value == 0) {
+                return 0;
+            }
+            
+            let combo_mult = max(0, combo - 1);
+            let points = hit_value * (1 + (combo_mult * diff_multiplier) / 25.0);
+            return Math.round(points);
+        }
+        function calculate_score_v2_total(count_300, count_100, count_50, miss_count, max_combo, map_max_combo, bonus_points) {
+            let total_objects = count_300 + count_100 + count_50 + count_miss;
+            if (total_objects == 0 || map_max_combo == 0) {
+                return 0;
+            }
+
+            let accuracy_v2 = (300 * count_300 + 100 * count_100 + 50 * count_50) / (300 * total_objects);
+            let accuracy_score = 300000 * accuracy_v2;
+
+            let combo_ratio = achieved_max_combo / map_max_combo;
+            let combo_score = 700_000 * combo_ratio;
+
+            let total_score = accuracy_score + combo_score + bonus_points;
+            return Math.round(total_score);
+        }
 
         const fov = degtorad(60.0);
         let aspect = width / height;
@@ -1527,6 +1572,9 @@ void main() {
         let mouse_down_now_frame = false;
         let mouse_down_prev_frame = false;
         let mouse_right_down = false;
+
+        let score    = 0;
+        let accuracy = 0;
         
         let last_fps = [];
         let fps_idx = 0;
@@ -1570,7 +1618,7 @@ void main() {
 
             kanwa_rect = kanwa.getBoundingClientRect();
 
-            komunikat.textContent = "FPS: " + fps_avg.toFixed(1);
+            komunikat.textContent = "FPS: " + fps_avg.toFixed(1) + " Accuracy: " + (accuracy * 100).toFixed(1) + " Score: " + score.toFixed(0);
 
             for(let i = 0; i < map_buttons.length; i++) {
                 if(game_time_sec > map_buttons[i][0] - map_ar) {
