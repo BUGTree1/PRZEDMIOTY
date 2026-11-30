@@ -1675,7 +1675,7 @@ void main() {
                 ctx.uniform3fv(light_color_location, light_color);
                 let alpha = game_time_sec - (button_instances[i][0] - ((map_ar * 2.0) / 3.0));
                 if(alpha > 1.0) alpha = 1.0;
-                if();
+                if(game_time_sec > button_instances[i][0]) alpha = 0.0;
                 ctx.uniform1f(alpha_location, alpha);
                 
                 ctx.bindVertexArray(button_instances[i][5][4]);
