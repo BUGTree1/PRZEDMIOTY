@@ -391,14 +391,22 @@
         const akapity = aktualnosci.querySelectorAll("p");
         akapity.forEach(el => el.style.fontStyle = "italic");
 
+        function clamp(val, min, max) {
+            return Math.min(min, Math.max(val, max));
+        }
+
         const map_width  = 512.0; // map width in pixels
         const map_height = 384.0; // map height in pixels
         const map_ratio  = map_width / map_height; // map aspect ratio
 
-        let map_od         = 0.0;  // osu overall dificulty setting
-        let map_300_window = (80.0  - 6.0  * od) / 1000.0 // the time window for 300 points in seconds
-        let map_100_window = (140.0 - 8.0  * od) / 1000.0 // the time window for 100 points in seconds
-        let map_50_window  = (200.0 - 10.0 * od) / 1000.0 // the time window for 50 points  in seconds
+        let map_od         = 0.0;  // osu map overall dificulty setting
+        let map_300_window = 0.0;  // the time window for 300 points in seconds
+        let map_100_window = 0.0;  // the time window for 100 points in seconds
+        let map_50_window  = 0.0;  // the time window for 50 points  in seconds
+        let map_hp         = 0.0;  // osu map HP setting
+        let map_cs         = 0.0;  // osu map circle size setting
+        let map_drain_time = 0.0   // osu map calculated drain time (time from start to end without breaks in seconds)
+        let map_diff_mult  = 0.0;  // osu map calculated difficulty multiplier
         let map_ar         = 0.0;  // approach rate in seconds (how many seconds before hit its shown)
         let map_buttons    = null; // Array of Arrays of: Time (seconds from audio start), Position ([x,y] in normalized coordinates). e.g. [[2137, [0.1, 0.2]], [420, [0.5, 0.3]]
 
@@ -415,6 +423,12 @@
                     const key   = elements[0];
                     const value = elements[1];
 
+                    if(key.trim() == "CircleSize") {
+                        map_cs = parseFloat(value.trim());
+                    }
+                    if(key.trim() == "HPDrainRate") {
+                        map_hp = parseFloat(value.trim());
+                    }
                     if(key.trim() == "OverallDifficulty") {
                         map_od = parseFloat(value.trim());
                     }
@@ -446,6 +460,13 @@
                     parsing_difficulty = source_lines[i].trim().includes("[Difficulty]");
                 }
             }
+
+            map_300_window = (80.0  - (6.0  * map_od)) / 1000.0;
+            map_100_window = (140.0 - (8.0  * map_od)) / 1000.0;
+            map_50_window  = (200.0 - (10.0 * map_od)) / 1000.0;
+
+            map_drain_time = map_buttons[map_buttons.length - 1][0] - map_buttons[0][0];
+            map_diff_mult  = Math.round(((map_hp + map_cs + map_od + clamp(map_buttons.length / map_drain_time, 0.0, 16.0)) / 38.0) * 5.0);
         }
 
         const map_filename = "map.osu"
@@ -1468,7 +1489,7 @@ void main() {
             button_instances.splice(idx, 1);
         }
         // hit_value 0, 50, 100 or 300
-        function get_hit_points(hit_offset) {
+        function get_hit_value(hit_offset) {
             let error = Math.abs(hit_offset);
             if (error <= map_300_window) {
                 return 300;
@@ -1491,7 +1512,7 @@ void main() {
             return Math.round(points);
         }
         function calculate_score_v2_total(count_300, count_100, count_50, miss_count, max_combo, map_max_combo, bonus_points) {
-            let total_objects = count_300 + count_100 + count_50 + count_miss;
+            let total_objects = count_300 + count_100 + count_50 + miss_count;
             if (total_objects == 0 || map_max_combo == 0) {
                 return 0;
             }
@@ -1573,20 +1594,27 @@ void main() {
         let mouse_down_prev_frame = false;
         let mouse_right_down = false;
 
-        let score    = 0;
-        let accuracy = 0;
+        let count_300    = 0;
+        let count_100    = 0;
+        let count_50     = 0;
+        let miss_count   = 0;
+        let bonus_points = 0;
+        let max_combo    = 0;
+        let combo        = 0;
+        let score        = 0;
+        let accuracy     = 0;
         
         let last_fps = [];
-        let fps_idx = 0;
-        let fps_avg = 0.0;
-        let dt = 0.0;
-        let fps = 0.0;
+        let fps_idx  = 0;
+        let fps_avg  = 0.0;
+        let dt       = 0.0;
+        let fps      = 0.0;
         
         let time_sec  = 0.0; // time in seconds
         let prev_time = 0.0;
 
-        let start_time = -1.0;
-        let game_time = -1.0;
+        let start_time    = -1.0;
+        let game_time     = -1.0;
         let game_time_sec = -1.0;
 
         function update(time) {
@@ -1618,7 +1646,9 @@ void main() {
 
             kanwa_rect = kanwa.getBoundingClientRect();
 
-            komunikat.textContent = "FPS: " + fps_avg.toFixed(1) + " Accuracy: " + (accuracy * 100).toFixed(1) + " Score: " + score.toFixed(0);
+            accuracy = (300 * count_300 + 100 * count_100 + 50 * count_50) / (300 * (count_300 + count_100 + count_50 + miss_count));
+
+            komunikat.textContent = "FPS: " + fps_avg.toFixed(1) + " Accuracy: " + (accuracy * 100).toFixed(1) + " Combo: " + combo.toFixed(0) + " Score: " + score.toFixed(0);
 
             for(let i = 0; i < map_buttons.length; i++) {
                 if(game_time_sec > map_buttons[i][0] - map_ar) {
@@ -1678,6 +1708,8 @@ void main() {
                     if(game_time_sec > button_instances[i][0] + map_ar) {
                         remove_button_instance(i);
                         removed_button = true;
+                        combo = 0;
+                        miss_count += 1;
                         break;
                     }
                 }
@@ -1702,6 +1734,24 @@ void main() {
                     }
                 }
                 if(nearest > -1) {
+                    let hit_value = get_hit_value(time_sec - button_instances[nearest][0]);
+                    switch(hit_value) {
+                        case 0: {
+                            miss_count++;
+                        }
+                        case 50: {
+                            count_50++;
+                        }
+                        case 100: {
+                            count_100++;
+                        }
+                        case 300: {
+                            count_300++;
+                        }
+                    }
+                    combo++;
+                    if(combo > max_combo) max_combo = combo;
+                    score += get_v1_hit_score(hit_value, combo, map_diff_mult);
                     remove_button_instance(nearest);
                 }
             }
